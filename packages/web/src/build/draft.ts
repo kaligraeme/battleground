@@ -1,4 +1,5 @@
 import {
+  type DevicePreset,
   type RangeConfig,
   type TemplateInfo,
   type VmConfig,
@@ -191,4 +192,25 @@ export function prune(config: RangeConfig): void {
   }
   if (config.router && Object.keys(config.router).length === 0) delete config.router;
   if (config.defaults && Object.keys(config.defaults).length === 0) delete config.defaults;
+}
+
+/** A machine for an OT/ICS device preset: its template, size and the roles that give it its job. */
+export function newPresetVm(config: RangeConfig, preset: DevicePreset, vlan: number): VmConfig {
+  const vms = config.ludus ?? [];
+  const base = `{{ range_id }}-${preset.stem.toLowerCase()}`;
+  const vmName = uniqueName(base, new Set(vms.map((vm) => vm.vm_name)));
+  const suffix = vmName.slice(base.length);
+  const vm: VmConfig = {
+    vm_name: vmName,
+    hostname: `{{ range_id }}-${preset.os === 'windows' ? preset.stem.toUpperCase() : preset.stem.toLowerCase()}${suffix}`,
+    template: preset.template,
+    vlan,
+    ip_last_octet: nextFreeOctet(config, vlan, 10),
+    ram_gb: preset.ramGb,
+    cpus: preset.cpus,
+  };
+  if (preset.os === 'windows') vm.windows = { sysprep: false };
+  else vm.linux = true;
+  if (preset.roles.length > 0) vm.roles = [...preset.roles];
+  return vm;
 }

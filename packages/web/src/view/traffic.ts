@@ -12,6 +12,8 @@ export interface Service {
   label: string;
   protocol: string;
   port?: number;
+  /** Industrial (OT/ICS) protocol, listed in its own group. */
+  ot?: boolean;
 }
 
 export const SERVICES: readonly Service[] = [
@@ -26,6 +28,12 @@ export const SERVICES: readonly Service[] = [
   { id: 'rdp', label: 'RDP', protocol: 'tcp', port: 3389 },
   { id: 'winrm', label: 'WinRM', protocol: 'tcp', port: 5986 },
   { id: 'c2', label: 'C2 callback', protocol: 'tcp', port: 4444 },
+  { id: 'modbus', label: 'Modbus/TCP', protocol: 'tcp', port: 502, ot: true },
+  { id: 's7comm', label: 'Siemens S7comm', protocol: 'tcp', port: 102, ot: true },
+  { id: 'dnp3', label: 'DNP3', protocol: 'tcp', port: 20000, ot: true },
+  { id: 'enip', label: 'EtherNet/IP', protocol: 'tcp', port: 44818, ot: true },
+  { id: 'opcua', label: 'OPC UA', protocol: 'tcp', port: 4840, ot: true },
+  { id: 'bacnet', label: 'BACnet/IP', protocol: 'udp', port: 47808, ot: true },
 ];
 
 export function serviceLabel(service: Service): string {

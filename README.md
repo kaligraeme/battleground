@@ -118,7 +118,10 @@ answered.
 - **Palette.** Templates grouped as servers, workstations, attack and analysis. Drag one onto a
   VLAN, or onto **New VLAN** to start one. Double-click a template, or press Enter, to add it to
   the selected VLAN. **Blueprints** offers ready-made ranges (basic AD lab, segmented corporate
-  network, pivot lab, detection lab, isolated detonation lab, empty) and your saved blueprints.
+  network, pivot lab, detection lab, isolated detonation lab, OT/ICS plant, empty) and your saved
+  blueprints. An **OT / ICS devices** group offers PLCs, an RTU, a building controller, a process
+  simulator, HMI, OPC UA, SCADA, historian, an engineering workstation, an OT network monitor and
+  a DMZ jump host (see below).
 - **Map.** Drag machines between VLANs. A machine whose address is taken on the new VLAN gets
   the next free one.
 - **Inspector.** Edit a machine (hostname, template, address, size, Windows/Linux options,
@@ -129,6 +132,36 @@ answered.
   map keep your comments and layout. Problems are underlined where they are, and are listed
   under **Problems**. Problems that a Ludus server would reject are kept apart from advice.
 - Undo and redo (Ctrl+Z, Ctrl+Shift+Z), Ctrl+S to save, and a Visual / Split / YAML layout.
+
+## OT / ICS ranges
+
+Ludus has no industrial templates, so Battleground models an OT device the way you would build
+one on Ludus: an ordinary Debian or Windows machine plus an Ansible role that gives it its job.
+
+| Device | Role | Modelled on | Exposes |
+|---|---|---|---|
+| PLC | `ot_openplc` | OpenPLC Runtime | Modbus/TCP 502, web 8080 |
+| Siemens-style PLC | `ot_conpot_s7` | Conpot | S7comm 102, Modbus 502, HTTP, SNMP |
+| RTU | `ot_dnp3_outstation` | OpenDNP3 | DNP3 20000 |
+| Building controller | `ot_bacnet_device` | Conpot | BACnet/IP 47808/udp |
+| Physical process | `ot_process_sim` | GRFICSv2 | Modbus I/O 502 |
+| HMI | `ot_fuxa_hmi` | FUXA | web 1881 |
+| SCADA server | `ot_scadalts` | Scada-LTS | web 8080 |
+| OPC UA server | `ot_opcua_server` | open62541 | OPC UA 4840 |
+| Historian | `ot_historian` | InfluxDB + Grafana | 8086, 3000 |
+| Engineering workstation | `ot_engineering_tools` | OpenPLC Editor | RDP |
+| OT network monitor | `ot_zeek_icsnpp` | Zeek + CISA ICSNPP | (passive) |
+
+- **The roles are simulated.** Battleground installs them as global roles on first start, so
+  configs that use them validate and their plays appear in the deployment log. To deploy the
+  same config on a real Ludus server, install roles with these names there first.
+- **The OT/ICS plant blueprint** lays a range out on the Purdue model: enterprise domain
+  (VLAN 10), IT/OT DMZ (20), site operations (30), supervisory control (40), PLCs (50), the
+  physical process (60) and an attacker (99). Each level reaches only the level below it, through
+  named ICS protocols, and nothing below the enterprise reaches the internet. It needs 13
+  machines, 34 vCPUs and 54 GB RAM on a real Ludus server.
+- **The traffic simulator** knows Modbus/TCP, S7comm, DNP3, EtherNet/IP, OPC UA and BACnet/IP,
+  so you can check, for example, that the attacker cannot reach a PLC on 502 while the HMI can.
 
 ## Configuration
 

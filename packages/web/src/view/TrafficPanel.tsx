@@ -170,10 +170,17 @@ export function TrafficPanel(props: {
             else onChange({ ...state, service: { id: 'custom', label: 'Custom', protocol: 'tcp', port: Number(customPort) || 8080 } });
           }}
         >
-          {SERVICES.map((s) => (
-            <option key={s.id} value={s.id}>
-              {serviceLabel(s)}
-            </option>
+          {[
+            { label: 'IT', items: SERVICES.filter((s) => !s.ot) },
+            { label: 'OT / ICS', items: SERVICES.filter((s) => s.ot) },
+          ].map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.items.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {serviceLabel(s)}
+                </option>
+              ))}
+            </optgroup>
           ))}
           <option value="custom">Custom port…</option>
         </select>

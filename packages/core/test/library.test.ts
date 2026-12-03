@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_BLUEPRINTS, BUILTIN_TEMPLATES, DEFAULT_RANGE_CONFIG, buildChains, deriveRange, templateInfo, validateConfigText } from '../src';
+import { BUILTIN_BLUEPRINTS, BUILTIN_TEMPLATES, OT_ROLES, evaluatePacket, DEFAULT_RANGE_CONFIG, buildChains, deriveRange, templateInfo, validateConfigText } from '../src';
 
 const builtTemplates = new Set(BUILTIN_TEMPLATES.map((t) => t.name));
 
 describe('built-in blueprints', () => {
   it.each(BUILTIN_BLUEPRINTS.map((b) => [b.id, b] as const))('%s is a valid, deployable config', (_id, blueprint) => {
-    const result = validateConfigText(blueprint.config, { rangeId: 'BG', userId: 'BG', builtTemplates, ansible: [], nodes: ['battleground'] });
+    const result = validateConfigText(blueprint.config, { rangeId: 'BG', userId: 'BG', builtTemplates, ansible: OT_ROLES.map((r) => ({ name: r.name, type: 'role' as const })), nodes: ['battleground'] });
     expect(result.ludusError).toBeUndefined();
     expect(result.issues.filter((i) => i.severity !== 'info')).toEqual([]);
     const chains = buildChains(result.config!, { rangeNumber: 1, hostLocalIp: '203.0.113.136', hostPublicIp: '203.0.113.136', grants: [], testing: { enabled: false, allowed: [] } });
@@ -53,5 +53,34 @@ describe('template catalog', () => {
     expect(templateInfo('my-win7-template').os).toBe('windows');
     expect(templateInfo('custom-macos-14-template').os).toBe('macos');
     expect(templateInfo('alpine-template').os).toBe('linux');
+  });
+});
+
+describe('the OT/ICS blueprint', () => {
+  const blueprint = BUILTIN_BLUEPRINTS.find((b) => b.id === 'ics-purdue')!;
+  const { config } = validateConfigText(blueprint.config, { rangeId: 'BG' });
+  const env = { rangeNumber: 1, hostLocalIp: '203.0.113.136', hostPublicIp: '203.0.113.136', grants: [], testing: { enabled: false, allowed: [] } };
+  const chains = buildChains(config!, env);
+  const verdict = (src: string, dst: string, port: number) => evaluatePacket({ src, dst, protocol: 'tcp', port }, chains, env).verdict;
+
+  it('needs the ot_* roles, which a fresh Ludus server does not have', () => {
+    const result = validateConfigText(blueprint.config, { rangeId: 'BG', userId: 'BG', ansible: [] });
+    expect(result.ludusError).toBe("the role 'ot_scadalts' does not exist on the Ludus server for user BG");
+  });
+
+  it('lets each Purdue level reach only the one below, over named protocols', () => {
+    expect(verdict('10.1.40.10', '10.1.50.10', 502)).toBe('ACCEPT'); // HMI -> PLC, Modbus
+    expect(verdict('10.1.40.10', '10.1.50.10', 102)).toBe('REJECT'); // HMI -> PLC, S7: not allowed
+    expect(verdict('10.1.30.20', '10.1.50.11', 102)).toBe('ACCEPT'); // engineering workstation -> S7 PLC
+    expect(verdict('10.1.50.10', '10.1.60.10', 502)).toBe('ACCEPT'); // PLC -> process I/O
+    expect(verdict('10.1.20.10', '10.1.30.20', 3389)).toBe('ACCEPT'); // jump host -> EWS
+    expect(verdict('10.1.10.21', '10.1.50.10', 502)).toBe('REJECT'); // enterprise -> PLC directly
+    expect(verdict('10.1.99.1', '10.1.50.10', 502)).toBe('REJECT'); // attacker -> PLC directly
+  });
+
+  it('keeps OT off the internet while the enterprise keeps it', () => {
+    expect(verdict('10.1.10.21', '93.184.215.14', 443)).toBe('ACCEPT');
+    expect(verdict('10.1.50.10', '93.184.215.14', 443)).not.toBe('ACCEPT');
+    expect(verdict('10.1.30.10', '93.184.215.14', 443)).not.toBe('ACCEPT');
   });
 });

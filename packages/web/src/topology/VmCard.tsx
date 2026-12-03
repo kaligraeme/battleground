@@ -92,6 +92,11 @@ export function VmCard({ vm, selected, flags, grip, className, style, ref, ...re
               {ROLE_TAG[vm.domain.role] ?? vm.domain.role}
             </span>
           ) : null}
+          {vm.otTag ? (
+            <span className="vm__tag vm__tag--ot" title="OT/ICS device">
+              {vm.otTag}
+            </span>
+          ) : null}
           {vm.roleCount > 0 ? (
             <span className="vm__tag" title={`${vm.roleCount} Ansible role${vm.roleCount === 1 ? '' : 's'}`}>
               <Layers />
