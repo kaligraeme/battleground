@@ -1,12 +1,44 @@
 import { useDraggable } from '@dnd-kit/core';
-import { BookOpen, GripVertical, Hammer, Search } from 'lucide-react';
+import { BookOpen, Factory, GripVertical, Hammer, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { OsGlyph } from '../components/OsGlyph';
 import { Badge, Segmented, cx } from '../components/ui';
 import type { BlueprintEntry, TemplateEntry } from '../lib/api';
-import type { BuiltinBlueprint } from '@battleground/core';
+import type { BuiltinBlueprint, DevicePreset } from '@battleground/core';
 
 export const templateDragId = (name: string) => `template:${name}`;
+export const presetDragId = (id: string) => `preset:${id}`;
+
+function PresetItem({ preset, built, onAdd }: { preset: DevicePreset; built: boolean; onAdd: (preset: DevicePreset) => void }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: presetDragId(preset.id), data: { type: 'preset', preset } });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cx('palette__item', isDragging && 'palette__item--dragging', !built && 'palette__item--unbuilt')}
+      {...listeners}
+      {...attributes}
+      role="button"
+      tabIndex={0}
+      title={`${preset.description}\n${preset.template}${preset.roles.length ? ` + role ${preset.roles.join(', ')}` : ''}\nDrag onto a VLAN, or press Enter to add to the selected VLAN`}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') onAdd(preset);
+      }}
+      onDoubleClick={() => onAdd(preset)}
+      data-preset={preset.id}
+    >
+      <span className="os os--ot" aria-hidden>
+        <Factory />
+      </span>
+      <div className="grow">
+        <div className="palette__name truncate">{preset.label}</div>
+        <div className="palette__sub truncate">
+          {preset.purdue} · {preset.cpus} vCPU · {preset.ramGb} GB
+        </div>
+      </div>
+      <GripVertical size={14} className="palette__grip" aria-hidden />
+    </div>
+  );
+}
 
 function TemplateItem({ template, onAdd }: { template: TemplateEntry; onAdd: (template: TemplateEntry) => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -47,12 +79,16 @@ const KIND_LABEL: Record<string, string> = { server: 'Servers', workstation: 'Wo
 
 export function Palette({
   templates,
+  presets,
   builtin,
   blueprints,
   onAdd,
+  onAddPreset,
   onLoadBlueprint,
 }: {
   templates: TemplateEntry[];
+  presets: readonly DevicePreset[];
+  onAddPreset: (preset: DevicePreset) => void;
   builtin: readonly BuiltinBlueprint[];
   blueprints: BlueprintEntry[];
   onAdd: (template: TemplateEntry) => void;
@@ -67,6 +103,11 @@ export function Palette({
     const list = templates.filter((t) => (showAll || t.available) && (!q || t.name.includes(q) || t.label.toLowerCase().includes(q)));
     return KIND_ORDER.map((kind) => ({ kind, items: list.filter((t) => t.kind === kind) })).filter((g) => g.items.length > 0);
   }, [templates, query, showAll]);
+  const otPresets = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return presets.filter((p) => !q || `${p.label} ${p.description} ${p.purdue} ${p.roles.join(' ')} ot ics`.toLowerCase().includes(q));
+  }, [presets, query]);
+  const builtNames = useMemo(() => new Set(templates.filter((t) => t.built).map((t) => t.name)), [templates]);
 
   return (
     <aside className="palette panel" aria-label="Templates">
@@ -98,7 +139,15 @@ export function Palette({
                 ))}
               </div>
             ))}
-            {groups.length === 0 ? <p className="faint text-sm panel__pad">No templates match.</p> : null}
+            {otPresets.length > 0 ? (
+              <div className="palette__group">
+                <div className="palette__group-title">OT / ICS devices</div>
+                {otPresets.map((p) => (
+                  <PresetItem key={p.id} preset={p} built={builtNames.has(p.template)} onAdd={onAddPreset} />
+                ))}
+              </div>
+            ) : null}
+            {groups.length === 0 && otPresets.length === 0 ? <p className="faint text-sm panel__pad">No templates match.</p> : null}
             <label className="palette__toggle text-xs muted">
               <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show add-on templates this server does not have
             </label>

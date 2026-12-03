@@ -10,6 +10,7 @@
 import { join } from 'node:path';
 import {
   BUILTIN_TEMPLATES,
+  OT_ROLES,
   DEFAULT_RANGE_CONFIG,
   type RangeConfig,
   TEMPLATE_CATALOG,
@@ -194,6 +195,15 @@ export class World {
   /** Brings persisted state back to a consistent picture after a restart, as a Ludus server does. */
   private reconcile(options: WorldOptions): void {
     const s = this.state;
+    // The OT/ICS devices get their job from ot_* roles that exist only here; install them once, globally.
+    if (!s.settings.otRolesInstalled) {
+      for (const role of OT_ROLES) {
+        if (!s.ansible.some((item) => item.type === 'role' && item.name === role.name)) {
+          s.ansible.push({ name: role.name, version: 'simulated', type: 'role', global: true, userID: undefined });
+        }
+      }
+      s.settings.otRolesInstalled = true;
+    }
     if (Object.keys(s.templates).length === 0) {
       for (const template of BUILTIN_TEMPLATES) {
         s.templates[template.name] = {

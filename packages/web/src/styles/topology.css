@@ -558,6 +558,10 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
+.vm__tag--ot {
+  background: var(--drop-soft);
+  color: var(--drop);
+}
 .vm__tag--testing {
   background: var(--testing-soft);
   color: var(--testing);
@@ -613,6 +617,10 @@
 .os--linux {
   background: color-mix(in srgb, #f5a524 15%, transparent);
   color: #f0aa3c;
+}
+.os--ot {
+  background: var(--drop-soft);
+  color: var(--drop);
 }
 .os--macos {
   background: color-mix(in srgb, #b9c1cf 16%, transparent);

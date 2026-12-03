@@ -1,4 +1,7 @@
-import { DEFAULT_RANGE_CONFIG } from '@battleground/core';
+import { BUILTIN_BLUEPRINTS, DEFAULT_RANGE_CONFIG, OT_ROLES } from '@battleground/core';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/http/app';
@@ -329,5 +332,40 @@ describe('ranges, templates and the UI endpoints', () => {
     expect(root.headers.get('Location')).toBe('/ui/');
     const ui = await app.request('/ui/');
     expect(await ui.text()).toContain('Battleground is running');
+  });
+});
+
+describe('OT/ICS ranges', () => {
+  it('ships the simulated ot_* roles, and deploys the Purdue-model blueprint', async () => {
+    const roles = (await call('GET', '/api/v2/ansible', { key: adminKey })).data as Array<{ name: string; version: string; global?: boolean }>;
+    expect(roles.filter((r) => r.name.startsWith('ot_')).map((r) => r.name)).toEqual(OT_ROLES.map((r) => r.name));
+    expect(roles.find((r) => r.name === 'ot_openplc')).toMatchObject({ global: true, version: 'simulated' });
+
+    const ics = BUILTIN_BLUEPRINTS.find((b) => b.id === 'ics-purdue')!.config;
+    expect((await call('PUT', '/api/v2/range/config', { key: adminKey, form: configForm(ics) })).status).toBe(200);
+    expect((await call('POST', '/api/v2/range/deploy', { key: adminKey, json: {} })).status).toBe(200);
+    await world.idle();
+    const range = (await call('GET', '/api/v2/range', { key: adminKey })).data;
+    expect(range.rangeState).toBe('SUCCESS');
+    expect(range.numberOfVMs).toBe(13);
+    const log = (await call('GET', '/api/v2/range/logs', { key: adminKey })).data.result as string;
+    expect(log).toContain('ot_openplc');
+  });
+
+  it('keeps removed roles removed across restarts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bg-ot-'));
+    try {
+      const first = new World({ dataDir: dir, speed: 0, templatesPrebuilt: true });
+      const admin = await first.createUser({ userID: 'BG', name: 'Admin', email: 'a@example.test', isAdmin: true, password: 'correct-horse' });
+      first.ansibleAction(admin.user, 'role', { name: 'ot_openplc', action: 'remove', global: true });
+      first.store.flushSync();
+      const second = new World({ dataDir: dir, speed: 0, templatesPrebuilt: true });
+      const names = second.state.ansible.map((item) => item.name);
+      expect(names).not.toContain('ot_openplc');
+      expect(names).toContain('ot_fuxa_hmi');
+      second.store.flushSync();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

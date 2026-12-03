@@ -186,6 +186,8 @@ export interface State {
     secretKey: string;
     /** The range host's (simulated) VPN public key. */
     wireguardPublicKey: string;
+    /** Set once the simulated OT/ICS roles were installed, so removing them sticks. */
+    otRolesInstalled?: boolean;
   };
 }
 
