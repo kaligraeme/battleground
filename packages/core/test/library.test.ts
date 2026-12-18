@@ -84,3 +84,51 @@ describe('the OT/ICS blueprint', () => {
     expect(verdict('10.1.30.10', '93.184.215.14', 443)).not.toBe('ACCEPT');
   });
 });
+
+describe('the ICS reference architectures', () => {
+  const env = { rangeNumber: 1, hostLocalIp: '203.0.113.136', hostPublicIp: '203.0.113.136', grants: [], testing: { enabled: false, allowed: [] } };
+  const firewall = (id: string) => {
+    const { config } = validateConfigText(BUILTIN_BLUEPRINTS.find((b) => b.id === id)!.config, { rangeId: 'BG' });
+    const chains = buildChains(config!, env);
+    return (src: string, dst: string, port: number, protocol = 'tcp') => evaluatePacket({ src, dst, protocol, port }, chains, env).verdict;
+  };
+  const INTERNET = '93.184.215.14';
+
+  it('ICS starter: the attacker is already on the control network; only the PLC drives the process', () => {
+    const v = firewall('ics-starter');
+    expect(v('10.1.99.1', '10.1.10.20', 502)).toBe('ACCEPT'); // attacker -> PLC
+    expect(v('10.1.10.20', '10.1.20.10', 502)).toBe('ACCEPT'); // PLC -> process I/O
+    expect(v('10.1.10.10', '10.1.20.10', 502)).toBe('REJECT'); // HMI -> process I/O directly
+    expect(v('10.1.20.10', INTERNET, 443)).not.toBe('ACCEPT');
+  });
+
+  it('water treatment: data flows out to the DMZ, control stays in the control centre', () => {
+    const v = firewall('ics-water');
+    expect(v('10.1.10.50', '10.1.20.10', 3000)).toBe('ACCEPT'); // business -> historian dashboards
+    expect(v('10.1.10.50', '10.1.40.10', 502)).toBe('REJECT'); // business -> PLC
+    expect(v('10.1.30.10', '10.1.20.10', 8086)).toBe('ACCEPT'); // SCADA -> DMZ historian
+    expect(v('10.1.20.10', '10.1.30.10', 8086)).toBe('REJECT'); // DMZ -> SCADA
+    expect(v('10.1.20.20', '10.1.30.20', 3389)).toBe('ACCEPT'); // jump host -> EWS
+    expect(v('10.1.30.10', '10.1.50.10', 20000)).toBe('ACCEPT'); // SCADA -> pump station RTU
+    expect(v('10.1.30.11', '10.1.50.10', 20000)).toBe('REJECT'); // HMI -> RTU
+    expect(v('10.1.40.10', INTERNET, 443)).not.toBe('ACCEPT');
+  });
+
+  it('substation: only SCADA polls the gateways, only the EWS touches the relays', () => {
+    const v = firewall('ics-substation');
+    expect(v('10.1.10.50', '10.1.20.11', 3000)).toBe('ACCEPT'); // corporate -> historian dashboards
+    expect(v('10.1.10.50', '10.1.20.10', 8080)).toBe('REJECT'); // corporate -> SCADA
+    expect(v('10.1.20.10', '10.1.30.10', 20000)).toBe('ACCEPT'); // SCADA -> substation A gateway
+    expect(v('10.1.20.10', '10.1.30.21', 502)).toBe('REJECT'); // SCADA -> relay
+    expect(v('10.1.20.20', '10.1.40.21', 502)).toBe('ACCEPT'); // EWS -> substation B relay
+    expect(v('10.1.20.11', '10.1.40.21', 502)).toBe('REJECT'); // historian -> relay
+  });
+
+  it('building automation: the vendor rule lets guest Wi-Fi reach the BMS, but not the controllers', () => {
+    const v = firewall('ics-building');
+    expect(v('10.1.30.50', '10.1.20.10', 8080)).toBe('ACCEPT'); // guest Wi-Fi -> BMS (the weakness)
+    expect(v('10.1.30.50', '10.1.20.21', 47808, 'udp')).toBe('REJECT'); // guest Wi-Fi -> BACnet controller
+    expect(v('10.1.10.21', '10.1.20.10', 8080)).toBe('ACCEPT'); // facilities -> BMS
+    expect(v('10.1.30.50', '10.1.10.21', 445)).toBe('REJECT'); // guest Wi-Fi -> corporate
+  });
+});

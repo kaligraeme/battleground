@@ -88,7 +88,10 @@ ludus range status
 ```
 
 All range, user, template, testing, snapshot, Ansible, group and blueprint commands are
-answered.
+answered. Every built-in blueprint is published to all users, so `ludus blueprint list` shows
+them and `ludus blueprint apply ics-water` loads one into your range (add
+`--target-range <rangeID>` for another range), ready for `ludus range deploy`. Only admins can
+change or delete them.
 
 ## The web UI
 
@@ -155,11 +158,23 @@ one on Ludus: an ordinary Debian or Windows machine plus an Ansible role that gi
 - **The roles are simulated.** Battleground installs them as global roles on first start, so
   configs that use them validate and their plays appear in the deployment log. To deploy the
   same config on a real Ludus server, install roles with these names there first.
-- **The OT/ICS plant blueprint** lays a range out on the Purdue model: enterprise domain
-  (VLAN 10), IT/OT DMZ (20), site operations (30), supervisory control (40), PLCs (50), the
-  physical process (60) and an attacker (99). Each level reaches only the level below it, through
-  named ICS protocols, and nothing below the enterprise reaches the internet. It needs 13
-  machines, 34 vCPUs and 54 GB RAM on a real Ludus server.
+- **Five ICS reference architectures** ship as built-in blueprints. They use only the built-in
+  templates and the simulated roles, so any user can deploy them straight away:
+
+  | Blueprint | Architecture | Machines (with router) | vCPUs | RAM on real Ludus |
+  |---|---|---|---|---|
+  | `ics-starter` | One control loop: OpenPLC, HMI, simulated process, attacker already on the control network | 5 | 12 | 16 GB |
+  | `ics-purdue` | Full Purdue model: enterprise domain, IT/OT DMZ, operations, supervisory, PLCs, process | 13 | 34 | 54 GB |
+  | `ics-water` | Water treatment: business network, DMZ historian and jump host, SCADA control centre, three treatment PLCs, remote pump station over DNP3 | 12 | 28 | 40 GB |
+  | `ics-substation` | Electrical substations: SCADA control centre polling two substations over DNP3, gateway RTUs and protection relays | 10 | 24 | 36 GB |
+  | `ics-building` | Building automation: BMS supervising BACnet HVAC and lighting controllers, with a deliberate vendor-access weakness from guest Wi-Fi | 7 | 18 | 28 GB |
+
+  Each has `inter_vlan_default: REJECT` and `external_default: REJECT`, firewall rules that let
+  only the intended systems talk, over named ICS protocols, and an attacker with a starting
+  foothold. Tests pin down both the allowed paths and the blocked ones.
+- **ICS ranges by default.** Start the server with `--default-blueprint ics-starter` (or any
+  blueprint ID), or pick one under **Settings → Default range for new users**, and every new user's
+  default range is built from that blueprint, ready to deploy. Existing ranges are not changed.
 - **The traffic simulator** knows Modbus/TCP, S7comm, DNP3, EtherNet/IP, OPC UA and BACnet/IP,
   so you can check, for example, that the attacker cannot reach a PLC on 502 while the HMI can.
 
@@ -172,11 +187,12 @@ one on Ludus: an ordinary Debian or Windows machine plus an Ansible role that gi
 | `--data` | `BATTLEGROUND_DATA_DIR` | `./data` | Where state and logs are kept |
 | `--speed` | `BATTLEGROUND_SPEED` | `60` | Simulated seconds per real second; `0` finishes every step at once |
 | `--unbuilt-templates` | `BATTLEGROUND_TEMPLATES=unbuilt` | | Start with no templates built |
+| `--default-blueprint` | `BATTLEGROUND_DEFAULT_BLUEPRINT` | `basic-ad` | Blueprint every new user's default range starts from, for example `ics-starter` |
 | `--tls-cert`, `--tls-key` | `BATTLEGROUND_TLS_CERT`, `BATTLEGROUND_TLS_KEY` | | Serve HTTPS |
 
 The first-run admin account can be set with `BATTLEGROUND_ADMIN_NAME`, `BATTLEGROUND_ADMIN_USERID`,
 `BATTLEGROUND_ADMIN_EMAIL` and `BATTLEGROUND_ADMIN_PASSWORD`. Admins can also change the
-simulation speed in the UI (**Settings**).
+simulation speed and the default blueprint in the UI (**Settings**).
 
 All state lives in the data directory, so back it up or mount it as a volume (the Docker image
 uses `/data`).

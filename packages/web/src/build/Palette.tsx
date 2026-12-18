@@ -156,22 +156,27 @@ export function Palette({
         </>
       ) : (
         <div className="panel__body palette__list">
-          <div className="palette__group">
-            <div className="palette__group-title">Starting points</div>
-            {builtin.map((b) => (
-              <button key={b.id} type="button" className="blueprint" onClick={() => onLoadBlueprint(b.config, b.name)}>
-                <span className="blueprint__name">{b.name}</span>
-                <span className="blueprint__desc">{b.description}</span>
-                <span className="row row--wrap">
-                  {b.tags.map((tag) => (
-                    <Badge key={tag} plain>
-                      {tag}
-                    </Badge>
-                  ))}
-                </span>
-              </button>
-            ))}
-          </div>
+          {[
+            { title: 'Starting points', items: builtin.filter((b) => !b.tags.includes('ics')) },
+            { title: 'OT / ICS architectures', items: builtin.filter((b) => b.tags.includes('ics')) },
+          ].map((group) => (
+            <div key={group.title} className="palette__group">
+              <div className="palette__group-title">{group.title}</div>
+              {group.items.map((b) => (
+                <button key={b.id} type="button" className="blueprint" onClick={() => onLoadBlueprint(b.config, b.name)}>
+                  <span className="blueprint__name">{b.name}</span>
+                  <span className="blueprint__desc">{b.description}</span>
+                  <span className="row row--wrap">
+                    {b.tags.map((tag) => (
+                      <Badge key={tag} plain>
+                        {tag}
+                      </Badge>
+                    ))}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
           {blueprints.length > 0 ? (
             <div className="palette__group">
               <div className="palette__group-title">Saved blueprints</div>

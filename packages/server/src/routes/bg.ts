@@ -68,14 +68,16 @@ export function bgRoutes(world: World): Hono<Env> {
     return c.json({
       version: VERSION,
       speed: world.state.settings.speed,
+      defaultBlueprint: world.defaultBlueprint,
       node: world.node,
       host: { localIp: world.hostLocalIp, publicIp: world.hostPublicIp },
       entitlements: world.entitlements,
       deployTags: DEPLOY_TAGS,
       templates,
       builtinBlueprints: BUILTIN_BLUEPRINTS,
+      // Built-in blueprints are listed once, from builtinBlueprints.
       blueprints: Object.values(world.state.blueprints)
-        .filter((b) => world.blueprintAccess(user, b))
+        .filter((b) => !b.builtin && world.blueprintAccess(user, b))
         .map((b) => ({ ...world.blueprintView(user, b), config: b.config })),
       ansible: world.ansibleFor(user).map((item) => ({ name: item.name, version: item.version, type: item.type, global: item.global })),
       buildStatus: world.buildStatus() ?? [],
@@ -115,7 +117,11 @@ export function bgRoutes(world: World): Hono<Env> {
 
   api.put('/settings', async (c) => {
     if (!c.get('caller').isAdmin) throw forbidden('Only administrators can change server settings');
-    const input = await body<{ speed: number }>(c);
+    const input = await body<{ speed: number; defaultBlueprint: string }>(c);
+    if (input.defaultBlueprint !== undefined) {
+      if (typeof input.defaultBlueprint !== 'string') throw badRequest('defaultBlueprint must be a blueprint ID');
+      world.setDefaultBlueprint(input.defaultBlueprint);
+    }
     if (input.speed !== undefined) {
       if (typeof input.speed !== 'number' || !Number.isFinite(input.speed) || input.speed < 0 || input.speed > 100000) {
         throw badRequest('speed must be a number from 0 to 100000');
@@ -123,7 +129,7 @@ export function bgRoutes(world: World): Hono<Env> {
       world.state.settings.speed = input.speed;
       world.save();
     }
-    return c.json({ speed: world.state.settings.speed });
+    return c.json({ speed: world.state.settings.speed, defaultBlueprint: world.defaultBlueprint });
   });
 
   /** Registers a template by name (the UI's alternative to uploading a Packer directory). */

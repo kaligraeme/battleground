@@ -35,7 +35,13 @@ async function main(): Promise<void> {
     return;
   }
 
-  const world = new World({ dataDir: options.dataDir, speed: options.speed, templatesPrebuilt: options.templatesPrebuilt });
+  let world: World;
+  try {
+    world = new World({ dataDir: options.dataDir, speed: options.speed, templatesPrebuilt: options.templatesPrebuilt, defaultBlueprint: options.defaultBlueprint });
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(2);
+  }
 
   if (command === 'reset-admin') {
     const admin = Object.values(world.state.users).find((u) => u.isAdmin);
@@ -77,6 +83,7 @@ async function main(): Promise<void> {
         `  API:      ${url}/api/v2  (Ludus compatible: ludus --url ${url} ...)`,
         `  Data:     ${options.dataDir ?? '(in memory)'}`,
         `  Speed:    ${world.state.settings.speed === 0 ? 'instant' : `${world.state.settings.speed}x real time`}`,
+        `  New users start from the ${world.defaultBlueprint} blueprint`,
         '',
       ];
       if (firstRun) {

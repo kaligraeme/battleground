@@ -9,6 +9,7 @@
 
 import { join } from 'node:path';
 import {
+  BUILTIN_BLUEPRINTS,
   BUILTIN_TEMPLATES,
   OT_ROLES,
   DEFAULT_RANGE_CONFIG,
@@ -24,6 +25,7 @@ import {
   validateConfigText,
 } from '@battleground/core';
 import { ApiError, badRequest, conflict, forbidden, notFound, serverError, unauthorized } from './http/errors';
+import { VERSION } from './options';
 import { digest, fakeWireguardKey, hashPassword, newApiKey, newToken, randomPassword, recordId, safeEqualHex, verifyPassword } from './ids';
 import { LogStore, sliceLog } from './logs';
 import {
@@ -105,6 +107,10 @@ export const LISTED_TAGS = [
 
 const RESERVED_USER_IDS = ['ADMIN', 'ROOT', 'CICD', 'SHARED', '0'];
 const USER_ID_RE = /^[A-Za-z][A-Za-z0-9]{0,19}$/;
+/** Owner shown for built-in blueprints. Not a valid user ID, so no user can own them. */
+export const BUILTIN_BLUEPRINT_OWNER = 'built-in';
+/** The built-in blueprint holding the Ludus example config. */
+export const DEFAULT_BLUEPRINT_ID = 'basic-ad';
 export const RANGE_ID_RE = /^[A-Za-z][A-Za-z0-9_-]*(\/[A-Za-z0-9_-]+){0,2}$/;
 const GROUP_NAME_RE = /^[A-Za-z0-9_-]+$/;
 const MAX_LOG_HISTORY = 100;
@@ -117,6 +123,8 @@ export interface WorldOptions {
   dataDir: string | null;
   speed?: number;
   templatesPrebuilt: boolean;
+  /** Blueprint new users' default ranges start from; saved as the server setting. */
+  defaultBlueprint?: string;
   /** Resolves a domain for testing-mode allow lists. Defaults to real DNS. */
   resolveDomain?: (domain: string) => Promise<string | undefined>;
 }
@@ -182,6 +190,7 @@ export class World {
     this.resolveDomain = options.resolveDomain ?? defaultResolve;
     if (options.speed !== undefined) this.state.settings.speed = options.speed;
     this.reconcile(options);
+    if (options.defaultBlueprint !== undefined) this.setDefaultBlueprint(options.defaultBlueprint);
   }
 
   get state(): State {
@@ -204,6 +213,36 @@ export class World {
       }
       s.settings.otRolesInstalled = true;
     }
+    // Built-in blueprints are published to every user, so `ludus blueprint list/apply` and
+    // `ludus range create --blueprint` see them. One an admin deletes stays deleted; one nobody
+    // has edited follows the version shipped with this server.
+    const published = new Set(s.settings.builtinBlueprintsPublished ?? []);
+    const t = now();
+    for (const builtin of BUILTIN_BLUEPRINTS) {
+      const existing = s.blueprints[builtin.id];
+      if (!existing && !published.has(builtin.id)) {
+        s.blueprints[builtin.id] = {
+          id: recordId(),
+          blueprintID: builtin.id,
+          name: builtin.name,
+          description: builtin.description,
+          version: VERSION,
+          tags: [...builtin.tags],
+          minLudusVersion: '',
+          ownerUserID: BUILTIN_BLUEPRINT_OWNER,
+          sharedUsers: [],
+          sharedGroups: [],
+          config: builtin.config,
+          created: t,
+          updated: t,
+          builtin: true,
+        };
+      } else if (existing?.builtin && existing.updated === existing.created) {
+        Object.assign(existing, { name: builtin.name, description: builtin.description, tags: [...builtin.tags], config: builtin.config, version: VERSION });
+      }
+      published.add(builtin.id);
+    }
+    s.settings.builtinBlueprintsPublished = [...published];
     if (Object.keys(s.templates).length === 0) {
       for (const template of BUILTIN_TEMPLATES) {
         s.templates[template.name] = {
@@ -280,13 +319,14 @@ export class World {
       wireguard: { privateKey: fakeWireguardKey(), publicKey: fakeWireguardKey() },
     };
     this.state.users[userID] = user;
-    // A new user's default range starts from the example config with their ID filled in.
+    // A new user's default range starts from the default blueprint (the Ludus example unless an
+    // admin chose another) with their ID filled in, as Ludus renders its template.
     const range = this.newRange({
       rangeID: userID,
       name: `Default Range for ${name}`,
       description: 'Default range created automatically for user',
       purpose: 'General testing and development',
-      config: resolveRangeId(DEFAULT_RANGE_CONFIG, userID),
+      config: resolveRangeId(this.defaultRangeConfig(), userID),
     });
     user.rangeIDs.push(range.rangeID);
     user.defaultRangeID = range.rangeID;
@@ -1443,6 +1483,7 @@ export class World {
   blueprintAccess(user: UserRec, blueprint: BlueprintRec): 'admin' | 'owner' | 'direct' | 'group' | undefined {
     if (user.isAdmin) return 'admin';
     if (blueprint.ownerUserID === user.userID) return 'owner';
+    if (blueprint.builtin) return 'direct';
     if (blueprint.sharedUsers.includes(user.userID)) return 'direct';
     if (this.groupsOf(user).some((g) => blueprint.sharedGroups.includes(g.name))) return 'group';
     return undefined;
@@ -1454,6 +1495,27 @@ export class World {
     if (!blueprint) throw notFound(wording === 'upper' ? `Blueprint ${id} not found` : `blueprint "${id}" not found`);
     if (!this.blueprintAccess(user, blueprint)) throw forbidden(wording === 'upper' ? 'You do not have access to this blueprint' : 'you do not have access to this blueprint');
     return blueprint;
+  }
+
+  /** The config new users' default ranges start from. */
+  defaultRangeConfig(): string {
+    const id = this.state.settings.defaultBlueprint ?? DEFAULT_BLUEPRINT_ID;
+    return this.state.blueprints[id]?.config ?? BUILTIN_BLUEPRINTS.find((b) => b.id === id)?.config ?? DEFAULT_RANGE_CONFIG;
+  }
+
+  /** Chooses the blueprint new users' default ranges start from. Existing ranges are left alone. */
+  setDefaultBlueprint(id: string): void {
+    const known = this.state.blueprints[id] ?? BUILTIN_BLUEPRINTS.find((b) => b.id === id);
+    if (!known) {
+      const choices = [...new Set([...BUILTIN_BLUEPRINTS.map((b) => b.id), ...Object.keys(this.state.blueprints)])].join(', ');
+      throw badRequest(`Unknown blueprint "${id}". Choose one of: ${choices}`);
+    }
+    this.state.settings.defaultBlueprint = id;
+    this.save();
+  }
+
+  get defaultBlueprint(): string {
+    return this.state.settings.defaultBlueprint ?? DEFAULT_BLUEPRINT_ID;
   }
 
   createBlueprint(user: UserRec, input: { blueprintID?: string; name?: string; description?: string; version?: string; tags?: string[]; min_ludus_version?: string; config?: string }): BlueprintRec {

@@ -437,7 +437,45 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
             ))}
           </div>
         </Field>
-        {!session?.user.isAdmin ? <p className="faint text-sm">Only administrators can change the speed.</p> : null}
+        <Field
+          label="Default range for new users"
+          htmlFor="default-blueprint"
+          hint="Each new user gets a range built from this blueprint, ready to deploy. Existing ranges are not changed."
+        >
+          <select
+            id="default-blueprint"
+            className="select"
+            value={meta?.defaultBlueprint ?? 'basic-ad'}
+            disabled={!session?.user.isAdmin}
+            onChange={async (e) => {
+              try {
+                await api.setDefaultBlueprint(e.target.value);
+                await loadMeta();
+                toast.ok('Default range updated', 'New users will start from this blueprint.');
+              } catch (err) {
+                toast.err('Settings', errorText(err));
+              }
+            }}
+          >
+            <optgroup label="Built-in">
+              {(meta?.builtinBlueprints ?? []).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </optgroup>
+            {(meta?.blueprints ?? []).length > 0 ? (
+              <optgroup label="Saved blueprints">
+                {(meta?.blueprints ?? []).map((b) => (
+                  <option key={b.blueprintID} value={b.blueprintID}>
+                    {b.name}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+          </select>
+        </Field>
+        {!session?.user.isAdmin ? <p className="faint text-sm">Only administrators can change these settings.</p> : null}
         <p className="faint text-sm">Battleground {meta?.version} · node {meta?.node}</p>
       </div>
     </Dialog>

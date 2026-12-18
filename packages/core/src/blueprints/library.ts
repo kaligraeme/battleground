@@ -625,6 +625,551 @@ network:
       action: ACCEPT
 `;
 
+const ICS_STARTER = `${SCHEMA_MODELINE}
+
+# The smallest useful ICS lab: an OpenPLC controller running a simulated
+# process, an HMI that operates it, and an attacker who already has a foothold
+# on the control network. Fits on a 32 GB Ludus host.
+#
+# The OT machines get their job from ot_* Ansible roles. Battleground ships
+# them as simulated roles; on a real Ludus server, install roles with the same
+# names before deploying.
+ludus:
+  # Control network (VLAN 10)
+  - vm_name: "{{ range_id }}-hmi"
+    hostname: "{{ range_id }}-hmi"
+    template: debian-12-x64-server-template
+    vlan: 10
+    ip_last_octet: 10
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_fuxa_hmi
+  - vm_name: "{{ range_id }}-plc"
+    hostname: "{{ range_id }}-plc"
+    template: debian-12-x64-server-template
+    vlan: 10
+    ip_last_octet: 20
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_openplc
+  # Process I/O (VLAN 20): the simulated plant the PLC drives
+  - vm_name: "{{ range_id }}-plant"
+    hostname: "{{ range_id }}-plant"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 10
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_process_sim
+  # Attacker (VLAN 99)
+  - vm_name: "{{ range_id }}-kali"
+    hostname: "{{ range_id }}-kali"
+    template: kali-x64-desktop-template
+    vlan: 99
+    ip_last_octet: 1
+    ram_gb: 8
+    cpus: 4
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+
+network:
+  inter_vlan_default: REJECT
+  external_default: REJECT
+  rules:
+    - name: Attacker to the internet
+      vlan_src: 99
+      vlan_dst: public
+      protocol: all
+      ports: all
+      action: ACCEPT
+    - name: Attacker foothold on the control network
+      vlan_src: 99
+      vlan_dst: 10
+      protocol: all
+      ports: all
+      action: ACCEPT
+    - name: PLC drives the process I/O (Modbus)
+      vlan_src: 10
+      ip_last_octet_src: 20
+      vlan_dst: 20
+      protocol: tcp
+      ports: 502
+      action: ACCEPT
+`;
+
+const ICS_WATER = `${SCHEMA_MODELINE}
+
+# A water treatment plant run by a utility: a business network, a DMZ with a
+# historian replica and a jump host, a control centre (SCADA, HMI, engineering
+# workstation), the treatment PLCs with the simulated process, and a remote
+# pump station reached over DNP3. The attacker starts on the business network.
+#
+# The OT machines get their job from ot_* Ansible roles. Battleground ships
+# them as simulated roles; on a real Ludus server, install roles with the same
+# names before deploying.
+ludus:
+  # Business network (VLAN 10): the attacker has a foothold here
+  - vm_name: "{{ range_id }}-kali"
+    hostname: "{{ range_id }}-kali"
+    template: kali-x64-desktop-template
+    vlan: 10
+    ip_last_octet: 50
+    ram_gb: 8
+    cpus: 4
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+  # IT/OT DMZ (VLAN 20)
+  - vm_name: "{{ range_id }}-historian"
+    hostname: "{{ range_id }}-historian"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 10
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    roles:
+      - ot_historian
+  - vm_name: "{{ range_id }}-jump"
+    hostname: "{{ range_id }}-jump"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 20
+    ram_gb: 2
+    cpus: 2
+    linux: true
+  # Control centre (VLAN 30)
+  - vm_name: "{{ range_id }}-scada"
+    hostname: "{{ range_id }}-scada"
+    template: debian-12-x64-server-template
+    vlan: 30
+    ip_last_octet: 10
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    roles:
+      - ot_scadalts
+  - vm_name: "{{ range_id }}-hmi"
+    hostname: "{{ range_id }}-hmi"
+    template: debian-12-x64-server-template
+    vlan: 30
+    ip_last_octet: 11
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_fuxa_hmi
+  - vm_name: "{{ range_id }}-ews"
+    hostname: "{{ range_id }}-EWS"
+    template: win11-22h2-x64-enterprise-template
+    vlan: 30
+    ip_last_octet: 20
+    ram_gb: 8
+    cpus: 4
+    windows:
+      sysprep: false
+    roles:
+      - ot_engineering_tools
+  # Treatment plant (VLAN 40): one PLC per stage, plus the process they drive
+  - vm_name: "{{ range_id }}-plc-intake"
+    hostname: "{{ range_id }}-plc-intake"
+    template: debian-12-x64-server-template
+    vlan: 40
+    ip_last_octet: 10
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_openplc
+  - vm_name: "{{ range_id }}-plc-filter"
+    hostname: "{{ range_id }}-plc-filter"
+    template: debian-12-x64-server-template
+    vlan: 40
+    ip_last_octet: 11
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_openplc
+  - vm_name: "{{ range_id }}-plc-dosing"
+    hostname: "{{ range_id }}-plc-dosing"
+    template: debian-12-x64-server-template
+    vlan: 40
+    ip_last_octet: 12
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_openplc
+  - vm_name: "{{ range_id }}-plant"
+    hostname: "{{ range_id }}-plant"
+    template: debian-12-x64-server-template
+    vlan: 40
+    ip_last_octet: 50
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_process_sim
+  # Remote pump station (VLAN 50), polled over DNP3
+  - vm_name: "{{ range_id }}-rtu-pump"
+    hostname: "{{ range_id }}-rtu-pump"
+    template: debian-12-x64-server-template
+    vlan: 50
+    ip_last_octet: 10
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_dnp3_outstation
+
+network:
+  inter_vlan_default: REJECT
+  external_default: REJECT
+  rules:
+    - name: Business network to the internet
+      vlan_src: 10
+      vlan_dst: public
+      protocol: all
+      ports: all
+      action: ACCEPT
+    - name: Business users read historian dashboards
+      vlan_src: 10
+      vlan_dst: 20
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 3000
+      action: ACCEPT
+    - name: Business users reach the jump host (ssh)
+      vlan_src: 10
+      vlan_dst: 20
+      ip_last_octet_dst: 20
+      protocol: tcp
+      ports: 22
+      action: ACCEPT
+    - name: Jump host to the engineering workstation (rdp)
+      vlan_src: 20
+      ip_last_octet_src: 20
+      vlan_dst: 30
+      ip_last_octet_dst: 20
+      protocol: tcp
+      ports: 3389
+      action: ACCEPT
+    - name: SCADA pushes data out to the DMZ historian
+      vlan_src: 30
+      ip_last_octet_src: 10
+      vlan_dst: 20
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 8086
+      action: ACCEPT
+    - name: SCADA polls the treatment PLCs (Modbus)
+      vlan_src: 30
+      ip_last_octet_src: 10
+      vlan_dst: 40
+      protocol: tcp
+      ports: 502
+      action: ACCEPT
+    - name: HMI operates the treatment PLCs (Modbus)
+      vlan_src: 30
+      ip_last_octet_src: 11
+      vlan_dst: 40
+      protocol: tcp
+      ports: 502
+      action: ACCEPT
+    - name: Engineering workstation programs the PLCs
+      vlan_src: 30
+      ip_last_octet_src: 20
+      vlan_dst: 40
+      protocol: tcp
+      ports: "502, 8080"
+      action: ACCEPT
+    - name: SCADA polls the pump station RTU (DNP3)
+      vlan_src: 30
+      ip_last_octet_src: 10
+      vlan_dst: 50
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 20000
+      action: ACCEPT
+`;
+
+const ICS_SUBSTATION = `${SCHEMA_MODELINE}
+
+# Electrical substation automation: a control centre (SCADA/EMS, historian,
+# engineering workstation) polls two substations over DNP3. Each substation
+# has a gateway RTU and protection relays. There is no open-source IEC 61850
+# relay role, so the relays are OpenPLC devices speaking Modbus. The attacker
+# starts on the corporate network, which may only read historian dashboards;
+# everything inside the control centre VLAN can reach everything else in it.
+#
+# The OT machines get their job from ot_* Ansible roles. Battleground ships
+# them as simulated roles; on a real Ludus server, install roles with the same
+# names before deploying.
+ludus:
+  # Corporate network (VLAN 10): the attacker has a foothold here
+  - vm_name: "{{ range_id }}-kali"
+    hostname: "{{ range_id }}-kali"
+    template: kali-x64-desktop-template
+    vlan: 10
+    ip_last_octet: 50
+    ram_gb: 8
+    cpus: 4
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+  # Control centre (VLAN 20)
+  - vm_name: "{{ range_id }}-scada"
+    hostname: "{{ range_id }}-scada"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 10
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    roles:
+      - ot_scadalts
+  - vm_name: "{{ range_id }}-historian"
+    hostname: "{{ range_id }}-historian"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 11
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    roles:
+      - ot_historian
+  - vm_name: "{{ range_id }}-ews"
+    hostname: "{{ range_id }}-EWS"
+    template: win11-22h2-x64-enterprise-template
+    vlan: 20
+    ip_last_octet: 20
+    ram_gb: 8
+    cpus: 4
+    windows:
+      sysprep: false
+    roles:
+      - ot_engineering_tools
+  # Substation A (VLAN 30)
+  - vm_name: "{{ range_id }}-rtu-a"
+    hostname: "{{ range_id }}-rtu-a"
+    template: debian-12-x64-server-template
+    vlan: 30
+    ip_last_octet: 10
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_dnp3_outstation
+  - vm_name: "{{ range_id }}-relay-a1"
+    hostname: "{{ range_id }}-relay-a1"
+    template: debian-12-x64-server-template
+    vlan: 30
+    ip_last_octet: 21
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_openplc
+  - vm_name: "{{ range_id }}-relay-a2"
+    hostname: "{{ range_id }}-relay-a2"
+    template: debian-12-x64-server-template
+    vlan: 30
+    ip_last_octet: 22
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_openplc
+  # Substation B (VLAN 40)
+  - vm_name: "{{ range_id }}-rtu-b"
+    hostname: "{{ range_id }}-rtu-b"
+    template: debian-12-x64-server-template
+    vlan: 40
+    ip_last_octet: 10
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_dnp3_outstation
+  - vm_name: "{{ range_id }}-relay-b1"
+    hostname: "{{ range_id }}-relay-b1"
+    template: debian-12-x64-server-template
+    vlan: 40
+    ip_last_octet: 21
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_openplc
+
+network:
+  inter_vlan_default: REJECT
+  external_default: REJECT
+  rules:
+    - name: Corporate network to the internet
+      vlan_src: 10
+      vlan_dst: public
+      protocol: all
+      ports: all
+      action: ACCEPT
+    - name: Corporate users read historian dashboards
+      vlan_src: 10
+      vlan_dst: 20
+      ip_last_octet_dst: 11
+      protocol: tcp
+      ports: 3000
+      action: ACCEPT
+    - name: SCADA polls substation A (DNP3)
+      vlan_src: 20
+      ip_last_octet_src: 10
+      vlan_dst: 30
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 20000
+      action: ACCEPT
+    - name: SCADA polls substation B (DNP3)
+      vlan_src: 20
+      ip_last_octet_src: 10
+      vlan_dst: 40
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 20000
+      action: ACCEPT
+    - name: Engineering workstation configures substation A relays
+      vlan_src: 20
+      ip_last_octet_src: 20
+      vlan_dst: 30
+      protocol: tcp
+      ports: "502, 8080"
+      action: ACCEPT
+    - name: Engineering workstation configures substation B relays
+      vlan_src: 20
+      ip_last_octet_src: 20
+      vlan_dst: 40
+      protocol: tcp
+      ports: "502, 8080"
+      action: ACCEPT
+`;
+
+const ICS_BUILDING = `${SCHEMA_MODELINE}
+
+# Building automation: a building management system (BMS) supervising BACnet
+# controllers for air handling, the chiller and lighting. Facilities staff
+# use the BMS from the corporate network. The attacker starts on the guest
+# Wi-Fi, which an HVAC vendor was given access from: a deliberate, common
+# weakness to find and exploit.
+#
+# The OT machines get their job from ot_* Ansible roles. Battleground ships
+# them as simulated roles; on a real Ludus server, install roles with the same
+# names before deploying.
+ludus:
+  # Corporate network (VLAN 10)
+  - vm_name: "{{ range_id }}-facilities"
+    hostname: "{{ range_id }}-FACILITIES"
+    template: win11-22h2-x64-enterprise-template
+    vlan: 10
+    ip_last_octet: 21
+    ram_gb: 8
+    cpus: 4
+    windows:
+      sysprep: false
+  # Building management network (VLAN 20)
+  - vm_name: "{{ range_id }}-bms"
+    hostname: "{{ range_id }}-bms"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 10
+    ram_gb: 4
+    cpus: 2
+    linux: true
+    roles:
+      - ot_scadalts
+  - vm_name: "{{ range_id }}-ahu"
+    hostname: "{{ range_id }}-ahu"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 21
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_bacnet_device
+  - vm_name: "{{ range_id }}-chiller"
+    hostname: "{{ range_id }}-chiller"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 22
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_bacnet_device
+  - vm_name: "{{ range_id }}-lighting"
+    hostname: "{{ range_id }}-lighting"
+    template: debian-12-x64-server-template
+    vlan: 20
+    ip_last_octet: 23
+    ram_gb: 2
+    cpus: 2
+    linux: true
+    roles:
+      - ot_bacnet_device
+  # Guest Wi-Fi (VLAN 30): the attacker starts here
+  - vm_name: "{{ range_id }}-kali"
+    hostname: "{{ range_id }}-kali"
+    template: kali-x64-desktop-template
+    vlan: 30
+    ip_last_octet: 50
+    ram_gb: 8
+    cpus: 4
+    linux: true
+    testing:
+      snapshot: false
+      block_internet: false
+
+network:
+  inter_vlan_default: REJECT
+  external_default: REJECT
+  rules:
+    - name: Corporate network to the internet
+      vlan_src: 10
+      vlan_dst: public
+      protocol: all
+      ports: all
+      action: ACCEPT
+    - name: Guest Wi-Fi to the internet
+      vlan_src: 30
+      vlan_dst: public
+      protocol: all
+      ports: all
+      action: ACCEPT
+    - name: Facilities staff use the BMS web UI
+      vlan_src: 10
+      vlan_dst: 20
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 8080
+      action: ACCEPT
+    - name: HVAC vendor access to the BMS from guest Wi-Fi (deliberate weakness)
+      vlan_src: 30
+      vlan_dst: 20
+      ip_last_octet_dst: 10
+      protocol: tcp
+      ports: 8080
+      action: ACCEPT
+`;
+
 export const BUILTIN_BLUEPRINTS: readonly BuiltinBlueprint[] = [
   {
     id: 'basic-ad',
@@ -662,11 +1207,39 @@ export const BUILTIN_BLUEPRINTS: readonly BuiltinBlueprint[] = [
     config: MALWARE,
   },
   {
+    id: 'ics-starter',
+    name: 'ICS starter: one control loop',
+    description: 'An OpenPLC controller driving a simulated process, an HMI operating it, and an attacker already on the control network. Fits a 32 GB host.',
+    tags: ['ot', 'ics', 'starter'],
+    config: ICS_STARTER,
+  },
+  {
     id: 'ics-purdue',
     name: 'OT/ICS plant (Purdue model)',
     description: 'An enterprise domain, an IT/OT DMZ, SCADA, historian, HMI, PLCs and a simulated plant, each level reachable only from the one above through ICS protocols.',
     tags: ['ot', 'ics', 'segmentation'],
     config: ICS,
+  },
+  {
+    id: 'ics-water',
+    name: 'Water treatment plant',
+    description: 'Business network, DMZ historian and jump host, a SCADA control centre, three treatment-stage PLCs with the simulated process, and a remote pump station polled over DNP3.',
+    tags: ['ot', 'ics', 'water'],
+    config: ICS_WATER,
+  },
+  {
+    id: 'ics-substation',
+    name: 'Electrical substation automation',
+    description: 'A SCADA control centre polling two substations over DNP3, each with a gateway RTU and protection relays. The attacker starts on the corporate network.',
+    tags: ['ot', 'ics', 'power'],
+    config: ICS_SUBSTATION,
+  },
+  {
+    id: 'ics-building',
+    name: 'Building automation (BMS)',
+    description: 'A building management system supervising BACnet HVAC and lighting controllers, with a vendor access rule from guest Wi-Fi to find and exploit.',
+    tags: ['ot', 'ics', 'building'],
+    config: ICS_BUILDING,
   },
   {
     id: 'empty',

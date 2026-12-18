@@ -148,6 +148,8 @@ export interface BlueprintEntry {
 export interface Meta {
   version: string;
   speed: number;
+  /** Blueprint new users' default ranges start from. */
+  defaultBlueprint: string;
   node: string;
   host: { localIp: string; publicIp: string };
   entitlements: string[];
@@ -267,6 +269,7 @@ export const api = {
   meta: () => json<Meta>('GET', bg('/meta')),
   detail: (rangeID: string) => json<RangeDetail>('GET', bg('/range'), { query: r(rangeID) }),
   setSpeed: (speed: number) => json<{ speed: number }>('PUT', bg('/settings'), { json: { speed } }),
+  setDefaultBlueprint: (defaultBlueprint: string) => json<{ defaultBlueprint: string }>('PUT', bg('/settings'), { json: { defaultBlueprint } }),
   addTemplate: (name: string, os: string) => json<{ result: string }>('POST', bg('/templates'), { json: { name, os } }),
 
   setConfig: (rangeID: string, text: string, force = false) => {
