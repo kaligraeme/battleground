@@ -13,3 +13,4 @@ export * from './firewall/evaluate';
 export * from './range/derive';
 export * from './templates/catalog';
 export * from './blueprints/library';
+export * from './templates/ot';

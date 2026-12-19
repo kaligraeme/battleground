@@ -142,6 +142,8 @@ export interface BlueprintRec {
   config: string;
   created: string;
   updated: string;
+  /** Published by Battleground itself and readable by every user; only admins can change it. */
+  builtin?: boolean;
 }
 
 export type LogStatus = 'running' | 'success' | 'failure' | 'aborted';
@@ -186,6 +188,12 @@ export interface State {
     secretKey: string;
     /** The range host's (simulated) VPN public key. */
     wireguardPublicKey: string;
+    /** Set once the simulated OT/ICS roles were installed, so removing them sticks. */
+    otRolesInstalled?: boolean;
+    /** Built-in blueprints already published once, so one an admin deletes stays deleted. */
+    builtinBlueprintsPublished?: string[];
+    /** The blueprint a new user's default range starts from (default `basic-ad`, the Ludus example). */
+    defaultBlueprint?: string;
   };
 }
 

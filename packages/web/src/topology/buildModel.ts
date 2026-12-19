@@ -1,4 +1,4 @@
-import { type Issue, type RangeConfig, deriveRange } from '@battleground/core';
+import { type Issue, type RangeConfig, deriveRange, otTag } from '@battleground/core';
 import type { RangeDetail } from '../lib/api';
 import type { LaneNode, TopologyModel, VmNode } from './model';
 
@@ -59,6 +59,7 @@ export function buildTopologyModel(input: ModelInput): TopologyModel {
         ramGb: vm.ramGb,
         domain: vm.domain,
         roleCount: vm.roles.length,
+        otTag: otTag(vm.roles),
         testing: vm.testing,
         power: input.detail ? (state ? (state.poweredOn ? 'on' : 'off') : 'absent') : undefined,
         phase: working ? 'working' : undefined,

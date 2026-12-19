@@ -1,5 +1,5 @@
 import { DndContext, type DragEndEvent, type DragStartEvent, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useSensor, useSensors, type CollisionDetection } from '@dnd-kit/core';
-import { type Issue, type RangeConfig, type TemplateInfo, prettyPath, validateConfigText } from '@battleground/core';
+import { DEVICE_PRESETS, type DevicePreset, type Issue, type RangeConfig, type TemplateInfo, type VmConfig, prettyPath, validateConfigText } from '@battleground/core';
 import { Columns2, Eye, FileCode, LayoutGrid, Redo2, RotateCcw, Rocket, Save, Settings2, TriangleAlert, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { OsGlyph } from '../components/OsGlyph';
@@ -12,7 +12,7 @@ import { NEW_LANE_DROP_ID, Topology } from '../topology/Topology';
 import { buildTopologyModel } from '../topology/buildModel';
 import type { Selection } from '../topology/model';
 import { requestLogOpen } from '../view/logRequest';
-import { moveVm, newVm, nextVlan, useDraft } from './draft';
+import { moveVm, newPresetVm, newVm, nextVlan, useDraft } from './draft';
 import { DefaultsInspector, NetworkInspector, RouterInspector, VlanInspector, VmInspector } from './Inspector';
 import { Palette } from './Palette';
 import { YamlEditor } from './YamlEditor';
@@ -121,31 +121,41 @@ function BuildEditor({ rangeId, savedText }: { rangeId: string; savedText: strin
     [draft],
   );
 
-  const addTemplate = useCallback(
+  const addMachine = useCallback(
     /** `auto` adds to the selected VLAN (or a new one); `new` always starts a new VLAN. */
-    (template: TemplateEntry, where: number | 'auto' | 'new') => {
+    (make: (config: RangeConfig, vlan: number) => VmConfig, where: number | 'auto' | 'new', templateName: string) => {
       let added = -1;
       apply((c) => {
         const selected = selection?.kind === 'vlan' ? selection.vlan : selection?.kind === 'vm' ? c.ludus[selection.index]?.vlan : undefined;
         const target = typeof where === 'number' ? where : where === 'auto' ? (selected ?? nextVlan(c)) : nextVlan(c);
         added = c.ludus.length;
-        c.ludus.push(newVm(c, template, target));
+        c.ludus.push(make(c, target));
       });
       if (added >= 0) {
         setSelection({ kind: 'vm', index: added });
         setShowDefaults(false);
         setSideTab('inspector');
-        if (!template.built) toast.warn(`${template.label} is not built`, 'Build the template (Templates menu) before saving this config.');
+        const template = meta?.templates.find((t) => t.name === templateName);
+        if (template && !template.built) toast.warn(`${template.label} is not built`, 'Build the template (Templates menu) before saving this config.');
       }
     },
-    [apply, selection],
+    [apply, selection, meta],
+  );
+  const addTemplate = useCallback(
+    (template: TemplateEntry, where: number | 'auto' | 'new') => addMachine((c, vlan) => newVm(c, template, vlan), where, template.name),
+    [addMachine],
+  );
+  const addPreset = useCallback(
+    (preset: DevicePreset, where: number | 'auto' | 'new') => addMachine((c, vlan) => newPresetVm(c, preset, vlan), where, preset.template),
+    [addMachine],
   );
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
 
   const onDragStart = (event: DragStartEvent) => {
-    const data = event.active.data.current as { type: string; template?: TemplateEntry; index?: number } | undefined;
+    const data = event.active.data.current as { type: string; template?: TemplateEntry; preset?: DevicePreset; index?: number } | undefined;
     if (data?.type === 'template' && data.template) setDragLabel({ label: data.template.label, sub: data.template.name, os: data.template.os });
+    else if (data?.type === 'preset' && data.preset) setDragLabel({ label: data.preset.label, sub: `${data.preset.purdue} · ${data.preset.roles.join(', ') || data.preset.template}`, os: data.preset.os });
     else if (data?.type === 'vm' && data.index !== undefined && shown) {
       const vm = shown.ludus?.[data.index];
       if (vm) setDragLabel({ label: String(vm.hostname).replace(/\{\{\s*range_id\s*\}\}/g, rangeId), sub: vm.template, os: vm.windows ? 'windows' : vm.macos ? 'macos' : 'linux' });
@@ -154,7 +164,7 @@ function BuildEditor({ rangeId, savedText }: { rangeId: string; savedText: strin
 
   const onDragEnd = (event: DragEndEvent) => {
     setDragLabel(null);
-    const data = event.active.data.current as { type: string; template?: TemplateEntry; index?: number } | undefined;
+    const data = event.active.data.current as { type: string; template?: TemplateEntry; preset?: DevicePreset; index?: number } | undefined;
     const over = event.over;
     if (!data || !over) return;
     const target = over.data.current as { type: string; vlan?: number } | undefined;
@@ -162,6 +172,9 @@ function BuildEditor({ rangeId, savedText }: { rangeId: string; savedText: strin
     if (data.type === 'template' && data.template) {
       if (target.type === 'lane' && target.vlan !== undefined) addTemplate(data.template, target.vlan);
       else if (over.id === NEW_LANE_DROP_ID) addTemplate(data.template, 'new');
+    } else if (data.type === 'preset' && data.preset) {
+      if (target.type === 'lane' && target.vlan !== undefined) addPreset(data.preset, target.vlan);
+      else if (over.id === NEW_LANE_DROP_ID) addPreset(data.preset, 'new');
     } else if (data.type === 'vm' && data.index !== undefined) {
       const index = data.index;
       if (target.type === 'lane' && target.vlan !== undefined) apply((c) => moveVm(c, index, target.vlan as number));
@@ -327,6 +340,8 @@ function BuildEditor({ rangeId, savedText }: { rangeId: string; savedText: strin
               builtin={meta?.builtinBlueprints ?? []}
               blueprints={meta?.blueprints ?? []}
               onAdd={(t) => addTemplate(t, 'auto')}
+              presets={DEVICE_PRESETS}
+              onAddPreset={(p) => addPreset(p, 'auto')}
               onLoadBlueprint={(text, name) => {
                 if (dirty && !window.confirm(`Replace the current draft with “${name}”? You can undo this.`)) return;
                 draft.reset(text, { keepHistory: true });

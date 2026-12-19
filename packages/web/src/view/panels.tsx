@@ -1,4 +1,4 @@
-import { type DerivedRange, type FirewallEnv, type RangeConfig, buildChains, formatRule, templateInfo } from '@battleground/core';
+import { type DerivedRange, type FirewallEnv, type RangeConfig, buildChains, formatRule, templateInfo, otRole, otServices } from '@battleground/core';
 import { Camera, Download, FileText, Globe, Laptop, LockOpen, Play, Power, RotateCcw, Router as RouterIcon, ShieldCheck, Trash2 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { OsGlyph } from '../components/OsGlyph';
@@ -129,7 +129,11 @@ export function InspectPanel(props: {
               ['Size', `${vm.cpus} vCPU · ${vm.ramGb} GB RAM`],
               ...(vm.domain ? [['Domain', `${vm.domain.fqdn} (${vm.domain.role})`] as [string, ReactNode]] : []),
               ['Login', <span className="mono">{state?.login ?? info.login}</span>],
-              ['Services', (state?.services ?? info.services).join(', ')],
+              ['Services', [...(state?.services ?? info.services), ...otServices(vm.roles)].join(', ')],
+              ...vm.roles.flatMap((name) => {
+                const role = otRole(name);
+                return role ? [['OT device', role.description] as [string, ReactNode]] : [];
+              }),
               ['Testing mode', vm.testing.blockInternet ? 'Cut off from the internet' : <span className="text-testing">Keeps internet access</span>],
               ...(vm.roles.length > 0 ? [['Roles', vm.roles.join(', ')] as [string, ReactNode]] : []),
               ...(state ? [['VMID', <span className="mono">{state.proxmoxID}</span>] as [string, ReactNode]] : []),

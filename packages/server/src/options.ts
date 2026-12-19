@@ -11,6 +11,8 @@ export interface ServerOptions {
   publicDir: string | null;
   /** Simulated seconds per real second; `0` runs every simulated step instantly. Undefined keeps the saved setting. */
   speed?: number;
+  /** Blueprint new users' default ranges start from. */
+  defaultBlueprint?: string;
   /** Whether the bundled templates start out built. */
   templatesPrebuilt: boolean;
   tls?: { certFile: string; keyFile: string };
@@ -52,6 +54,9 @@ Options (each also has an environment variable):
   --speed <n>         Simulated seconds per second;    BATTLEGROUND_SPEED       (default ${DEFAULT_SPEED})
                       0 = finish every step instantly
   --unbuilt-templates Start with no templates built    BATTLEGROUND_TEMPLATES=unbuilt
+  --default-blueprint <id>                             BATTLEGROUND_DEFAULT_BLUEPRINT
+                      Blueprint new users' default range starts from
+                      (default basic-ad; e.g. ics-starter, ics-purdue)
   --tls-cert <file>   Serve HTTPS with this cert       BATTLEGROUND_TLS_CERT
   --tls-key <file>    ...and this private key          BATTLEGROUND_TLS_KEY
   -h, --help          Show this help
@@ -72,7 +77,7 @@ export interface ParsedCli {
 export function parseCli(argv: string[], env: NodeJS.ProcessEnv, defaults: { publicDir: string | null }): ParsedCli {
   const flags = new Map<string, string | true>();
   let command: ParsedCli['command'] = 'serve';
-  const valueFlags = new Set(['--host', '--port', '--data', '--speed', '--tls-cert', '--tls-key']);
+  const valueFlags = new Set(['--host', '--port', '--data', '--speed', '--default-blueprint', '--tls-cert', '--tls-key']);
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] as string;
@@ -112,6 +117,7 @@ export function parseCli(argv: string[], env: NodeJS.ProcessEnv, defaults: { pub
     dataDir: resolve(str('--data', 'BATTLEGROUND_DATA_DIR') ?? 'data'),
     publicDir: env.BATTLEGROUND_PUBLIC_DIR ? resolve(env.BATTLEGROUND_PUBLIC_DIR) : defaults.publicDir,
     speed: str('--speed', 'BATTLEGROUND_SPEED') === undefined ? undefined : num(str('--speed', 'BATTLEGROUND_SPEED'), DEFAULT_SPEED, 'speed'),
+    defaultBlueprint: str('--default-blueprint', 'BATTLEGROUND_DEFAULT_BLUEPRINT'),
     templatesPrebuilt: flags.has('--unbuilt-templates') ? false : (env.BATTLEGROUND_TEMPLATES ?? 'built') !== 'unbuilt',
     tls: certFile && keyFile ? { certFile: resolve(certFile), keyFile: resolve(keyFile) } : undefined,
     admin: {

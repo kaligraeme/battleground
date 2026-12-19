@@ -642,6 +642,7 @@ export function ludusRoutes(world: World): Hono<Env> {
   const shareTargets = async (c: Ctx, kind: 'users' | 'groups', add: boolean) => {
     const user = c.get('user');
     const blueprint = world.blueprintFor(user, decodeURIComponent(c.req.param('id') as string));
+    if (blueprint.builtin) throw badRequest('Built-in blueprints are already shared with every user');
     const key = kind === 'users' ? 'userIDs' : 'groupNames';
     const input = await body<Record<string, string[]>>(c);
     const items = input[key];

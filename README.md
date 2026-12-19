@@ -88,7 +88,10 @@ ludus range status
 ```
 
 All range, user, template, testing, snapshot, Ansible, group and blueprint commands are
-answered.
+answered. Every built-in blueprint is published to all users, so `ludus blueprint list` shows
+them and `ludus blueprint apply ics-water` loads one into your range (add
+`--target-range <rangeID>` for another range), ready for `ludus range deploy`. Only admins can
+change or delete them.
 
 ## The web UI
 
@@ -118,7 +121,10 @@ answered.
 - **Palette.** Templates grouped as servers, workstations, attack and analysis. Drag one onto a
   VLAN, or onto **New VLAN** to start one. Double-click a template, or press Enter, to add it to
   the selected VLAN. **Blueprints** offers ready-made ranges (basic AD lab, segmented corporate
-  network, pivot lab, detection lab, isolated detonation lab, empty) and your saved blueprints.
+  network, pivot lab, detection lab, isolated detonation lab, OT/ICS plant, empty) and your saved
+  blueprints. An **OT / ICS devices** group offers PLCs, an RTU, a building controller, a process
+  simulator, HMI, OPC UA, SCADA, historian, an engineering workstation, an OT network monitor and
+  a DMZ jump host (see below).
 - **Map.** Drag machines between VLANs. A machine whose address is taken on the new VLAN gets
   the next free one.
 - **Inspector.** Edit a machine (hostname, template, address, size, Windows/Linux options,
@@ -130,6 +136,48 @@ answered.
   under **Problems**. Problems that a Ludus server would reject are kept apart from advice.
 - Undo and redo (Ctrl+Z, Ctrl+Shift+Z), Ctrl+S to save, and a Visual / Split / YAML layout.
 
+## OT / ICS ranges
+
+Ludus has no industrial templates, so Battleground models an OT device the way you would build
+one on Ludus: an ordinary Debian or Windows machine plus an Ansible role that gives it its job.
+
+| Device | Role | Modelled on | Exposes |
+|---|---|---|---|
+| PLC | `ot_openplc` | OpenPLC Runtime | Modbus/TCP 502, web 8080 |
+| Siemens-style PLC | `ot_conpot_s7` | Conpot | S7comm 102, Modbus 502, HTTP, SNMP |
+| RTU | `ot_dnp3_outstation` | OpenDNP3 | DNP3 20000 |
+| Building controller | `ot_bacnet_device` | Conpot | BACnet/IP 47808/udp |
+| Physical process | `ot_process_sim` | GRFICSv2 | Modbus I/O 502 |
+| HMI | `ot_fuxa_hmi` | FUXA | web 1881 |
+| SCADA server | `ot_scadalts` | Scada-LTS | web 8080 |
+| OPC UA server | `ot_opcua_server` | open62541 | OPC UA 4840 |
+| Historian | `ot_historian` | InfluxDB + Grafana | 8086, 3000 |
+| Engineering workstation | `ot_engineering_tools` | OpenPLC Editor | RDP |
+| OT network monitor | `ot_zeek_icsnpp` | Zeek + CISA ICSNPP | (passive) |
+
+- **The roles are simulated.** Battleground installs them as global roles on first start, so
+  configs that use them validate and their plays appear in the deployment log. To deploy the
+  same config on a real Ludus server, install roles with these names there first.
+- **Five ICS reference architectures** ship as built-in blueprints. They use only the built-in
+  templates and the simulated roles, so any user can deploy them straight away:
+
+  | Blueprint | Architecture | Machines (with router) | vCPUs | RAM on real Ludus |
+  |---|---|---|---|---|
+  | `ics-starter` | One control loop: OpenPLC, HMI, simulated process, attacker already on the control network | 5 | 12 | 16 GB |
+  | `ics-purdue` | Full Purdue model: enterprise domain, IT/OT DMZ, operations, supervisory, PLCs, process | 13 | 34 | 54 GB |
+  | `ics-water` | Water treatment: business network, DMZ historian and jump host, SCADA control centre, three treatment PLCs, remote pump station over DNP3 | 12 | 28 | 40 GB |
+  | `ics-substation` | Electrical substations: SCADA control centre polling two substations over DNP3, gateway RTUs and protection relays | 10 | 24 | 36 GB |
+  | `ics-building` | Building automation: BMS supervising BACnet HVAC and lighting controllers, with a deliberate vendor-access weakness from guest Wi-Fi | 7 | 18 | 28 GB |
+
+  Each has `inter_vlan_default: REJECT` and `external_default: REJECT`, firewall rules that let
+  only the intended systems talk, over named ICS protocols, and an attacker with a starting
+  foothold. Tests pin down both the allowed paths and the blocked ones.
+- **ICS ranges by default.** Start the server with `--default-blueprint ics-starter` (or any
+  blueprint ID), or pick one under **Settings → Default range for new users**, and every new user's
+  default range is built from that blueprint, ready to deploy. Existing ranges are not changed.
+- **The traffic simulator** knows Modbus/TCP, S7comm, DNP3, EtherNet/IP, OPC UA and BACnet/IP,
+  so you can check, for example, that the attacker cannot reach a PLC on 502 while the HMI can.
+
 ## Configuration
 
 | Flag | Environment variable | Default | |
@@ -139,11 +187,12 @@ answered.
 | `--data` | `BATTLEGROUND_DATA_DIR` | `./data` | Where state and logs are kept |
 | `--speed` | `BATTLEGROUND_SPEED` | `60` | Simulated seconds per real second; `0` finishes every step at once |
 | `--unbuilt-templates` | `BATTLEGROUND_TEMPLATES=unbuilt` | | Start with no templates built |
+| `--default-blueprint` | `BATTLEGROUND_DEFAULT_BLUEPRINT` | `basic-ad` | Blueprint every new user's default range starts from, for example `ics-starter` |
 | `--tls-cert`, `--tls-key` | `BATTLEGROUND_TLS_CERT`, `BATTLEGROUND_TLS_KEY` | | Serve HTTPS |
 
 The first-run admin account can be set with `BATTLEGROUND_ADMIN_NAME`, `BATTLEGROUND_ADMIN_USERID`,
 `BATTLEGROUND_ADMIN_EMAIL` and `BATTLEGROUND_ADMIN_PASSWORD`. Admins can also change the
-simulation speed in the UI (**Settings**).
+simulation speed and the default blueprint in the UI (**Settings**).
 
 All state lives in the data directory, so back it up or mount it as a volume (the Docker image
 uses `/data`).

@@ -1,4 +1,7 @@
-import { DEFAULT_RANGE_CONFIG } from '@battleground/core';
+import { BUILTIN_BLUEPRINTS, DEFAULT_RANGE_CONFIG, OT_ROLES } from '@battleground/core';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { unzipSync } from 'fflate';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/http/app';
@@ -329,5 +332,103 @@ describe('ranges, templates and the UI endpoints', () => {
     expect(root.headers.get('Location')).toBe('/ui/');
     const ui = await app.request('/ui/');
     expect(await ui.text()).toContain('Battleground is running');
+  });
+});
+
+describe('OT/ICS ranges', () => {
+  it('ships the simulated ot_* roles, and deploys the Purdue-model blueprint', async () => {
+    const roles = (await call('GET', '/api/v2/ansible', { key: adminKey })).data as Array<{ name: string; version: string; global?: boolean }>;
+    expect(roles.filter((r) => r.name.startsWith('ot_')).map((r) => r.name)).toEqual(OT_ROLES.map((r) => r.name));
+    expect(roles.find((r) => r.name === 'ot_openplc')).toMatchObject({ global: true, version: 'simulated' });
+
+    const ics = BUILTIN_BLUEPRINTS.find((b) => b.id === 'ics-purdue')!.config;
+    expect((await call('PUT', '/api/v2/range/config', { key: adminKey, form: configForm(ics) })).status).toBe(200);
+    expect((await call('POST', '/api/v2/range/deploy', { key: adminKey, json: {} })).status).toBe(200);
+    await world.idle();
+    const range = (await call('GET', '/api/v2/range', { key: adminKey })).data;
+    expect(range.rangeState).toBe('SUCCESS');
+    expect(range.numberOfVMs).toBe(13);
+    const log = (await call('GET', '/api/v2/range/logs', { key: adminKey })).data.result as string;
+    expect(log).toContain('ot_openplc');
+  });
+
+  it('keeps removed roles removed across restarts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bg-ot-'));
+    try {
+      const first = new World({ dataDir: dir, speed: 0, templatesPrebuilt: true });
+      const admin = await first.createUser({ userID: 'BG', name: 'Admin', email: 'a@example.test', isAdmin: true, password: 'correct-horse' });
+      first.ansibleAction(admin.user, 'role', { name: 'ot_openplc', action: 'remove', global: true });
+      first.store.flushSync();
+      const second = new World({ dataDir: dir, speed: 0, templatesPrebuilt: true });
+      const names = second.state.ansible.map((item) => item.name);
+      expect(names).not.toContain('ot_openplc');
+      expect(names).toContain('ot_fuxa_hmi');
+      second.store.flushSync();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('built-in blueprints for every user', () => {
+  const addUser = async (userID: string) => (await call('POST', '/api/v2/user', { key: adminKey, json: { userID, name: `User ${userID}`, email: `${userID.toLowerCase()}@example.test` } })).data.apiKey as string;
+
+  it('are listed for, and appliable by, any user, but only admins may change them', async () => {
+    const jdKey = await addUser('JD');
+    const list = (await call('GET', '/api/v2/blueprints', { key: jdKey })).data as Array<{ blueprintID: string; ownerUserID: string; accessType: string }>;
+    expect(list.map((b) => b.blueprintID).sort()).toEqual(BUILTIN_BLUEPRINTS.map((b) => b.id).sort());
+    expect(list.find((b) => b.blueprintID === 'ics-water')).toMatchObject({ ownerUserID: 'built-in', accessType: 'direct' });
+
+    expect(await call('POST', '/api/v2/blueprints/ics-starter/apply', { key: jdKey, json: {} })).toMatchObject({ status: 200, data: { result: 'Blueprint applied to range JD' } });
+    expect((await call('GET', '/api/v2/range/config', { key: jdKey })).data.result).toContain('ot_openplc');
+
+    expect((await call('PUT', '/api/v2/blueprints/ics-water/config', { key: jdKey, json: { config: 'ludus: []' } })).status).toBe(403);
+    expect((await call('DELETE', '/api/v2/blueprints/ics-water', { key: jdKey })).status).toBe(403);
+    expect(await call('POST', '/api/v2/blueprints/ics-water/share/users', { key: jdKey, json: { userIDs: ['BG'] } })).toMatchObject({ status: 400, data: { error: 'Built-in blueprints are already shared with every user' } });
+
+    // The web UI lists built-ins once, from builtinBlueprints, not again as saved blueprints.
+    const meta = (await call('GET', '/api/bg/meta', { key: jdKey })).data;
+    expect(meta.blueprints).toEqual([]);
+    expect(meta.defaultBlueprint).toBe('basic-ad');
+  });
+
+  it('lets an admin choose the blueprint new users start from', async () => {
+    const jdKey = await addUser('JD');
+    expect((await call('PUT', '/api/bg/settings', { key: jdKey, json: { defaultBlueprint: 'ics-starter' } })).status).toBe(403);
+    const bad = await call('PUT', '/api/bg/settings', { key: adminKey, json: { defaultBlueprint: 'nope' } });
+    expect(bad.status).toBe(400);
+    expect(bad.data.error).toMatch(/^Unknown blueprint "nope"\. Choose one of: .*ics-purdue/);
+
+    expect(await call('PUT', '/api/bg/settings', { key: adminKey, json: { defaultBlueprint: 'ics-starter' } })).toMatchObject({ status: 200, data: { defaultBlueprint: 'ics-starter' } });
+    const ankey = await addUser('AN');
+    const config = (await call('GET', '/api/v2/range/config', { key: ankey })).data.result as string;
+    expect(config).toContain('vm_name: "AN-plc"');
+    expect(config).toContain('ot_openplc');
+    // Existing users keep what they had.
+    expect((await call('GET', '/api/v2/range/config', { key: jdKey })).data.result).toContain('JD-ad-dc-win2022-server-x64');
+
+    // The new user's default range deploys as it is.
+    expect((await call('POST', '/api/v2/range/deploy', { key: ankey, json: {} })).status).toBe(200);
+    await world.idle();
+    expect((await call('GET', '/api/v2/range', { key: ankey })).data).toMatchObject({ rangeState: 'SUCCESS', numberOfVMs: 5 });
+  });
+
+  it('keeps a built-in an admin deleted deleted, and rejects an unknown default at startup', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bg-bp-'));
+    try {
+      const first = new World({ dataDir: dir, speed: 0, templatesPrebuilt: true, defaultBlueprint: 'ics-purdue' });
+      expect(first.defaultBlueprint).toBe('ics-purdue');
+      delete first.state.blueprints['ics-building'];
+      first.save();
+      first.store.flushSync();
+      const second = new World({ dataDir: dir, speed: 0, templatesPrebuilt: true });
+      expect(second.state.blueprints['ics-building']).toBeUndefined();
+      expect(second.state.blueprints['ics-water']?.builtin).toBe(true);
+      expect(second.defaultBlueprint).toBe('ics-purdue');
+      second.store.flushSync();
+      expect(() => new World({ dataDir: null, speed: 0, templatesPrebuilt: true, defaultBlueprint: 'nope' })).toThrow(/Unknown blueprint "nope"/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

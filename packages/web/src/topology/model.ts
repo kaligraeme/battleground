@@ -22,6 +22,8 @@ export interface VmNode {
   ramGb: number;
   domain?: { fqdn: string; role: DomainRole };
   roleCount: number;
+  /** OT/ICS device tag ("PLC", "HMI"…) when an ot_* role gives the machine its job. */
+  otTag?: string;
   testing: { snapshot: boolean; blockInternet: boolean };
   /** View mode only. */
   power?: PowerState;
